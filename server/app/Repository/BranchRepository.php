@@ -189,11 +189,19 @@ class BranchRepository
 
                 $query->where(fn($match) => $match
                     ->where('branches.name', 'ILIKE', $search)
-                    ->orWhereHas('agencies', fn($agency) => $agency->where('name', 'ILIKE', $search))
+                    ->orWhere('branches.description', 'ILIKE', $search)
+                    ->orWhereHas('agencies', fn($agency) => $agency->where(fn($terms) => $terms
+                        ->where('name', 'ILIKE', $search)
+                        ->orWhere('description', 'ILIKE', $search)))
                     ->orWhereHas('services', fn($service) => $service
                         ->whereIn('type', ['online', 'both'])
                         ->where('is_available', true)
-                        ->where('service_name', 'ILIKE', $search)));
+                        ->where(fn($terms) => $terms
+                            ->where('service_name', 'ILIKE', $search)
+                            ->orWhere('description', 'ILIKE', $search)))
+                    ->orWhereHas('contracts', fn($contract) => $contract
+                        ->where('is_active', true)
+                        ->where('description', 'ILIKE', $search)));
             })
             ->when(
                 !empty($filters['contract_category'])

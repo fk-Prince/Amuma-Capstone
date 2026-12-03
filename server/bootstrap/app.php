@@ -40,6 +40,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'portal' => EnsurePortalClient::class,
         ]);
+        $middleware->validateCsrfTokens(except: [
+            'api/branches/ai-search',
+        ]);
         $middleware->statefulApi();
         $middleware->web(replace: [
             \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class => \App\Http\Middleware\ValidateCsrfToken::class,

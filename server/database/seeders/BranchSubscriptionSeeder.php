@@ -363,28 +363,26 @@ class BranchSubscriptionSeeder extends Seeder
                         );
                     }
 
-                    if ($n === 0) {
-                        EmployeeBranch::updateOrCreate(
+                    EmployeeBranch::updateOrCreate(
+                        [
+                            'employee_id' => $employee->employee_id,
+                            'branch_id' => $branch->branch_id,
+                        ],
+                        [
+                            'role_name' => RoleEnum::AgencyOwner->value,
+                            'status' => EmployeeBranch::STATUS_ACTIVE,
+                        ]
+                    );
+
+                    foreach ($modules as $module) {
+                        EmployeePermission::updateOrCreate(
                             [
                                 'employee_id' => $employee->employee_id,
                                 'branch_id' => $branch->branch_id,
+                                'module_id' => $module->module_id,
                             ],
-                            [
-                                'role_name' => RoleEnum::AgencyOwner->value,
-                                'status' => EmployeeBranch::STATUS_ACTIVE,
-                            ]
+                            EmployeePermission::grantColumns($ownerPermissions[$module->module_name] ?? [])
                         );
-
-                        foreach ($modules as $module) {
-                            EmployeePermission::updateOrCreate(
-                                [
-                                    'employee_id' => $employee->employee_id,
-                                    'branch_id' => $branch->branch_id,
-                                    'module_id' => $module->module_id,
-                                ],
-                                EmployeePermission::grantColumns($ownerPermissions[$module->module_name] ?? [])
-                            );
-                        }
                     }
 
                     DB::table('branches')

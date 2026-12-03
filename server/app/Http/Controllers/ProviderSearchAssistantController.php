@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Composer\CaBundle\CaBundle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -40,12 +41,12 @@ class ProviderSearchAssistantController extends Controller
         }
 
         $history = collect($validated['history'] ?? [])
-            ->map(fn (array $message) => strtoupper($message['role']) . ': ' . $message['content'])
+            ->map(fn(array $message) => strtoupper($message['role']) . ': ' . $message['content'])
             ->implode("\n");
 
         $currentFilters = array_filter(
             $validated['current_filters'] ?? [],
-            fn ($value) => is_string($value) && trim($value) !== ''
+            fn($value) => is_string($value) && trim($value) !== ''
         );
 
         $input = "Current applied filters: " . json_encode($currentFilters, JSON_UNESCAPED_SLASHES)
@@ -80,25 +81,27 @@ class ProviderSearchAssistantController extends Controller
         ];
 
         $systemInstruction = <<<'INSTRUCTIONS'
-You interpret natural-language searches for a home-care and residential-care provider directory in the Philippines.
-Return only the requested JSON structure. Do not name providers, invent services, make availability or price claims, or give medical advice. You do not have access to provider records; the application will perform the actual search after you return filters.
+            You interpret natural-language searches for a home-care and residential-care provider directory in the Philippines.
+            Return only the requested JSON structure. Do not name providers, invent services, make availability or price claims, or give medical advice. You do not have access to provider records; the application will perform the actual search after you return filters.
 
-Extract only these filters:
-- provider_name: provider, agency, or service keyword (the application's provider search also matches service names)
-- location: a city, province, or address mentioned by the user
-- plan_code: A for homecare, B for in-house/residential facility, C for either or when no preference is given
-- contract_category: Homecare or Facility when clearly requested, otherwise empty
-- accommodation_type: ADL, VIP, or COMMON when clearly requested, otherwise empty
-- billing_cycle: HOURLY, MONTHLY, YEARLY, or OPEN when clearly requested, otherwise empty
+            Extract only these filters:
+            - provider_name: provider, agency, service, or facility-feature keyword such as swimming pool; the search checks names and descriptions
+            - location: a city, province, or address mentioned by the user
+            - plan_code: A for homecare, B for in-house/residential facility, C for either or when no preference is given
+            - contract_category: Homecare or Facility when clearly requested, otherwise empty
+            - accommodation_type: ADL, VIP, or COMMON when clearly requested, otherwise empty
+            - billing_cycle: HOURLY, MONTHLY, YEARLY, or OPEN when clearly requested, otherwise empty
 
-Use current applied filters and earlier chat only as context. Preserve them for follow-up requests such as "also hourly" or "same area, but VIP". Replace them when the user clearly starts a new search. ADL refers to homecare; VIP and COMMON refer to facility accommodation. If the request is not a provider search and has no usable care-search intent, set can_search to false. Set can_search to true for an actionable provider search. Never claim that a provider is available.
-INSTRUCTIONS;
+            Use current applied filters and earlier chat only as context. Preserve them for follow-up requests such as "also hourly" or "same area, but VIP". Replace them when the user clearly starts a new search. ADL refers to homecare; VIP and COMMON refer to facility accommodation. Facility features such as a swimming pool, garden, parking, or elevator are valid provider-search terms. For "swimming pool in Davao", set provider_name to "swimming pool", location to "Davao", and select Facility unless the user clearly requests homecare. Any named care service, provider, amenity, or location is an actionable search. Never claim that a provider is available.
+            INSTRUCTIONS;
 
         try {
             $response = Http::acceptJson()
+                ->withOptions([
+                    'verify' => CaBundle::getBundledCaBundlePath(),
+                ])
                 ->withHeaders([
                     'x-goog-api-key' => $apiKey,
-                    'Api-Revision' => '2026-05-20',
                 ])
                 ->timeout(25)
                 ->post('https://generativelanguage.googleapis.com/v1beta/interactions', [
@@ -119,6 +122,7 @@ INSTRUCTIONS;
         } catch (Throwable $exception) {
             Log::warning('Gemini provider search request failed.', [
                 'exception' => $exception::class,
+                'message' => $exception->getMessage(),
             ]);
 
             return response()->json([
@@ -129,6 +133,7 @@ INSTRUCTIONS;
         if (!$response->successful()) {
             Log::warning('Gemini provider search returned an unsuccessful response.', [
                 'status' => $response->status(),
+                'body' => $response->body(),
             ]);
 
             return response()->json([
@@ -139,16 +144,18 @@ INSTRUCTIONS;
         $rawOutput = $response->json('output_text');
         if (!is_string($rawOutput) || trim($rawOutput) === '') {
             $rawOutput = collect($response->json('steps', []))
-                ->filter(fn (array $step) => ($step['type'] ?? null) === 'model_output')
-                ->flatMap(fn (array $step) => $step['content'] ?? [])
-                ->filter(fn (array $block) => ($block['type'] ?? null) === 'text')
+                ->filter(fn(array $step) => ($step['type'] ?? null) === 'model_output')
+                ->flatMap(fn(array $step) => $step['content'] ?? [])
+                ->filter(fn(array $block) => ($block['type'] ?? null) === 'text')
                 ->pluck('text')
                 ->implode('');
         }
 
         $result = json_decode($rawOutput, true);
         if (!is_array($result) || !isset($result['filters']) || !is_array($result['filters'])) {
-            Log::warning('Gemini provider search returned an invalid structured response.');
+            Log::warning('Gemini provider search returned an invalid structured response.', [
+                'output' => $rawOutput,
+            ]);
 
             return response()->json([
                 'message' => 'I could not understand that search. Try naming a service, care type, accommodation, or location.',
@@ -156,6 +163,34 @@ INSTRUCTIONS;
         }
 
         $filters = $result['filters'];
+        $canSearch = (bool) ($result['can_search'] ?? false);
+        $amenityMatch = [];
+        $locationMatch = [];
+        $isFacilityAmenitySearch = preg_match(
+            '/\b(swimming\s+pool|pool|garden|parking|wifi|wi[\s-]?fi|elevator|lift|wheelchair\s+access|generator)\b/i',
+            $validated['message'],
+            $amenityMatch
+        ) === 1;
+
+        if ($isFacilityAmenitySearch) {
+            $filters['provider_name'] = trim((string) ($filters['provider_name'] ?? '')) ?: $amenityMatch[1];
+
+            if (empty($filters['location']) && preg_match(
+                '/\b(?:in|near|around)\s+([\p{L}][\p{L} .-]*)\s*[?.!]*$/iu',
+                $validated['message'],
+                $locationMatch
+            ) === 1) {
+                $filters['location'] = trim($locationMatch[1]);
+            }
+
+            if (!preg_match('/\b(homecare|adl|caregiver)\b/i', $validated['message'])) {
+                $filters['contract_category'] = 'Facility';
+                $filters['plan_code'] = 'B';
+            }
+
+            $canSearch = true;
+        }
+
         $category = in_array($filters['contract_category'] ?? null, self::ALLOWED_CATEGORIES, true)
             ? $filters['contract_category']
             : null;
@@ -177,7 +212,6 @@ INSTRUCTIONS;
                 ? $filters['plan_code']
                 : 'C',
         };
-        $canSearch = (bool) ($result['can_search'] ?? false);
 
         return response()->json([
             'can_search' => $canSearch,
