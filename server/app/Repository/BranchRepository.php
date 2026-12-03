@@ -203,6 +203,22 @@ class BranchRepository
                         ->where('is_active', true)
                         ->where('description', 'ILIKE', $search)));
             })
+            ->when(!empty($filters['amenity']), function ($query) use ($filters) {
+                $search = '%' . trim($filters['amenity']) . '%';
+
+                $query->where(fn($match) => $match
+                    ->where('branches.description', 'ILIKE', $search)
+                    ->orWhereHas('agencies', fn($agency) => $agency->where('description', 'ILIKE', $search))
+                    ->orWhereHas('services', fn($service) => $service
+                        ->whereIn('type', ['online', 'both'])
+                        ->where('is_available', true)
+                        ->where(fn($terms) => $terms
+                            ->where('service_name', 'ILIKE', $search)
+                            ->orWhere('description', 'ILIKE', $search)))
+                    ->orWhereHas('contracts', fn($contract) => $contract
+                        ->where('is_active', true)
+                        ->where('description', 'ILIKE', $search)));
+            })
             ->when(
                 !empty($filters['contract_category'])
                     || !empty($filters['accommodation_type'])

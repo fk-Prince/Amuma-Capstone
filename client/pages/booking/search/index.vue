@@ -294,6 +294,7 @@ const l = async (opts: { append?: boolean } = {}) => {
 
         const payload = {
             provider_name: route.query.provider_name ?? "",
+            amenity: route.query.amenity ?? "",
             location: route.query.location ?? "",
             lat: route.query.lat ?? "",
             long: route.query.long ?? "",

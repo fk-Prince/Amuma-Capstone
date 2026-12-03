@@ -92,6 +92,7 @@ class BranchService
         $filters = [
             'city' => $city,
             'provider_name' => $payload['provider_name'],
+            'amenity' => $payload['amenity'] ?? null,
             'plan_code' => $payload['plan_code'],
             'contract_category' => $payload['contract_category'] ?? null,
             'accommodation_type' => $payload['accommodation_type'] ?? null,

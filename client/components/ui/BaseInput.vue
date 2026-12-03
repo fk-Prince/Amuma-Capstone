@@ -82,6 +82,7 @@
                 :step="step || undefined"
                 :placeholder="placeholder"
                 @keydown="blockSignKeys"
+                @keydown.enter.prevent="emit('enter')"
                 class="flex-1 min-w-0 px-3.5 py-2.5 text-sm text-slate-800 dark:text-white bg-transparent outline-none placeholder:text-slate-400 dark:placeholder:text-gray-500"
                 :class="[
                     hasPrefix ? 'pl-2' : '',
@@ -231,7 +232,7 @@ const props = defineProps({
     },
 });
 
-const emit = defineEmits(["update:modelValue"]);
+const emit = defineEmits(["update:modelValue", "enter"]);
 
 const externalError = ref(props.error);
 const localError = ref("");

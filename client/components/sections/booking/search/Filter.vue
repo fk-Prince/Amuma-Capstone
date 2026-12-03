@@ -8,9 +8,32 @@
                     <BaseInput
                         v-model="searchName"
                         :is-search="true"
-                        placeholder="Search provider or service"
+                        placeholder="Search provider, service, or amenity"
                         input-class="px-4 py-2.5 rounded-full"
-                    />
+                        @enter="searchWithAi"
+                    >
+                        <template #suffix>
+                            <button
+                                type="button"
+                                aria-label="Search with AI"
+                                title="Search with AI"
+                                :disabled="assistantLoading"
+                                class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/15 disabled:cursor-wait disabled:opacity-60 dark:bg-primary/15"
+                                @click.stop="searchWithAi"
+                            >
+                                <LoaderCircle v-if="assistantLoading" class="h-3.5 w-3.5 animate-spin" />
+                                <Sparkles v-else class="h-3.5 w-3.5" />
+                                <span>{{ assistantLoading ? "Searching..." : "Search with AI" }}</span>
+                            </button>
+                        </template>
+                    </BaseInput>
+                    <p
+                        v-if="assistantError"
+                        role="alert"
+                        class="mt-1 px-2 text-xs text-red-600 dark:text-red-400"
+                    >
+                        {{ assistantError }}
+                    </p>
                 </div>
 
                 <!-- Location trigger -->
@@ -26,7 +49,9 @@
                         "
                         @click="toggleMenu('location')"
                     >
-                        <MapPin class="h-3.5 w-3.5 text-slate-400 dark:text-gray-500" />
+                        <MapPin
+                            class="h-3.5 w-3.5 text-slate-400 dark:text-gray-500"
+                        />
                         {{ locationLabel }}
                         <Dropdown :isOpen="locationOpen" />
                     </button>
@@ -45,7 +70,9 @@
                         "
                         @click="toggleMenu('service')"
                     >
-                        <HeartPulse class="h-3.5 w-3.5 text-slate-400 dark:text-gray-500" />
+                        <HeartPulse
+                            class="h-3.5 w-3.5 text-slate-400 dark:text-gray-500"
+                        />
                         {{ careTypeLabel }}
                         <Dropdown :isOpen="serviceOpen" />
                     </button>
@@ -64,26 +91,11 @@
                         "
                         @click="toggleMenu('sort')"
                     >
-                        <ArrowUpDown class="h-3.5 w-3.5 text-slate-400 dark:text-gray-500" />
+                        <ArrowUpDown
+                            class="h-3.5 w-3.5 text-slate-400 dark:text-gray-500"
+                        />
                         {{ sortLabel }}
                         <Dropdown :isOpen="sortOpen" />
-                    </button>
-                </div>
-
-                <!-- AI provider search trigger -->
-                <div class="relative shrink-0">
-                    <button
-                        ref="assistantBtnDesktop"
-                        type="button"
-                        class="flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition-colors"
-                        :class="assistantOpen
-                            ? 'border-primary bg-primary/5 text-primary'
-                            : 'border-primary/30 bg-white text-primary hover:bg-primary/5 dark:bg-secondary dark:border-primary-400/30'"
-                        :aria-expanded="assistantOpen"
-                        @click="toggleMenu('assistant')"
-                    >
-                        <Sparkles class="h-3.5 w-3.5" />
-                        Search with AI
                     </button>
                 </div>
 
@@ -175,7 +187,10 @@
                 <div
                     v-if="serviceOpen"
                     class="fixed z-[70] w-60 overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:bg-secondary dark:border-white/10"
-                    :style="{ top: menuPos.top + 'px', left: menuPos.left + 'px' }"
+                    :style="{
+                        top: menuPos.top + 'px',
+                        left: menuPos.left + 'px',
+                    }"
                 >
                     <button
                         v-for="item in planCodeList"
@@ -203,7 +218,10 @@
                 <div
                     v-if="sortOpen"
                     class="fixed z-[70] w-52 overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:bg-secondary dark:border-white/10"
-                    :style="{ top: menuPos.top + 'px', left: menuPos.left + 'px' }"
+                    :style="{
+                        top: menuPos.top + 'px',
+                        left: menuPos.left + 'px',
+                    }"
                 >
                     <button
                         v-for="sort in sortOptions"
@@ -231,7 +249,10 @@
                 <div
                     v-if="advancedOpen"
                     class="fixed z-[70] w-[420px] max-w-[90vw] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:bg-secondary dark:border-white/10"
-                    :style="{ top: menuPos.top + 'px', right: menuPos.right + 'px' }"
+                    :style="{
+                        top: menuPos.top + 'px',
+                        right: menuPos.right + 'px',
+                    }"
                 >
                     <div
                         class="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50/80 px-6 py-4 dark:border-white/10 dark:bg-white/5"
@@ -242,7 +263,9 @@
                             >
                                 Refine Your Search
                             </p>
-                            <p class="mt-0.5 text-xs text-slate-500 dark:text-gray-400">
+                            <p
+                                class="mt-0.5 text-xs text-slate-500 dark:text-gray-400"
+                            >
                                 Fine-tune your search all in one place.
                             </p>
                         </div>
@@ -375,29 +398,11 @@
                     </div>
                 </div>
             </transition>
-
-            <!-- AI provider search panel -->
-            <transition name="fade-slide">
-                <div
-                    v-if="assistantOpen"
-                    class="fixed z-[70] w-[36rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-white/10 dark:bg-secondary"
-                    :style="{
-                        top: menuPos.top + 'px',
-                        left: `max(0.5rem, min(${menuPos.left}px, calc(100vw - 36.5rem)))`,
-                    }"
-                >
-                    <ProviderSearchAssistant
-                        @apply-filters="applyAssistantFilters"
-                        @close="assistantOpen = false"
-                    />
-                </div>
-            </transition>
         </Teleport>
     </header>
 
     <header
-        class="md:hidden
-border-b border-slate-200/50 bg-white shadow-sm sticky top-0 z-40 dark:bg-secondary dark:border-white/10"
+        class="md:hidden border-b border-slate-200/50 bg-white shadow-sm sticky top-0 z-40 dark:bg-secondary dark:border-white/10"
     >
         <div class="p-4 space-y-3">
             <div class="flex items-center gap-2">
@@ -405,9 +410,39 @@ border-b border-slate-200/50 bg-white shadow-sm sticky top-0 z-40 dark:bg-second
                     <BaseInput
                         v-model="searchName"
                         :is-search="true"
-                        placeholder="Search provider or service"
+                        placeholder="Search provider, service, or amenity"
                         input-class="px-4 py-2.5 rounded-lg"
-                    />
+                        @enter="searchWithAi"
+                    >
+                        <template #suffix>
+                            <button
+                                type="button"
+                                aria-label="Search with AI"
+                                title="Search with AI"
+                                :disabled="assistantLoading"
+                                class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/15 disabled:cursor-wait disabled:opacity-60 dark:bg-primary/15"
+                                @click.stop="searchWithAi"
+                            >
+                                <LoaderCircle
+                                    v-if="assistantLoading"
+                                    class="h-4 w-4 animate-spin"
+                                />
+                                <Sparkles v-else class="h-4 w-4" />
+                                <span>{{
+                                    assistantLoading
+                                        ? "Searching..."
+                                        : "Search with AI"
+                                }}</span>
+                            </button>
+                        </template>
+                    </BaseInput>
+                    <p
+                        v-if="assistantError"
+                        role="alert"
+                        class="mt-1 px-2 text-xs text-red-600 dark:text-red-400"
+                    >
+                        {{ assistantError }}
+                    </p>
                 </div>
 
                 <button
@@ -426,19 +461,6 @@ border-b border-slate-200/50 bg-white shadow-sm sticky top-0 z-40 dark:bg-second
                         v-if="hasActiveFilters"
                         class="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-primary"
                     />
-                </button>
-
-                <button
-                    ref="assistantBtnMobile"
-                    type="button"
-                    class="flex h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-primary/30 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/5"
-                    :class="assistantOpen ? 'bg-primary/5' : 'bg-white dark:bg-secondary'"
-                    :aria-expanded="assistantOpen"
-                    aria-label="Search with AI"
-                    @click="toggleMenu('assistant')"
-                >
-                    <Sparkles class="h-4 w-4" />
-                    Search with AI
                 </button>
             </div>
 
@@ -524,7 +546,6 @@ border-b border-slate-200/50 bg-white shadow-sm sticky top-0 z-40 dark:bg-second
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import BaseInput from "~/components/ui/BaseInput.vue";
 import Combobox from "~/components/ui/Combobox.vue";
-import ProviderSearchAssistant from "~/components/sections/booking/search/ProviderSearchAssistant.vue";
 import Location from "~/components/icons/location.vue";
 import Dropdown from "~/components/icons/dropdown.vue";
 import {
@@ -533,10 +554,12 @@ import {
     ArrowUpDown,
     SlidersHorizontal,
     Sparkles,
+    LoaderCircle,
 } from "lucide-vue-next";
 
 type SearchFilters = {
     provider_name: string;
+    amenity: string;
     location: string;
     plan_code: string;
     contract_category: string;
@@ -550,24 +573,24 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const router = useRouter();
+const config = useRuntimeConfig();
 
 const locationOpen = ref(false);
 const serviceOpen = ref(false);
 const sortOpen = ref(false);
 const advancedOpen = ref(false);
-const assistantOpen = ref(false);
 const mobileFiltersOpen = ref(false);
 const locating = ref(false);
+const assistantLoading = ref(false);
+const assistantError = ref("");
 
-type MenuKey = "location" | "service" | "sort" | "advanced" | "assistant";
+type MenuKey = "location" | "service" | "sort" | "advanced";
 
 // Trigger button refs, used to position the teleported panels
 const locationBtn = ref<HTMLElement | null>(null);
 const serviceBtn = ref<HTMLElement | null>(null);
 const sortBtn = ref<HTMLElement | null>(null);
 const advancedBtn = ref<HTMLElement | null>(null);
-const assistantBtnDesktop = ref<HTMLElement | null>(null);
-const assistantBtnMobile = ref<HTMLElement | null>(null);
 
 const menuPos = ref({ top: 0, left: 0, right: 0 });
 
@@ -576,7 +599,6 @@ const activeMenu = computed<MenuKey | null>(() => {
     if (serviceOpen.value) return "service";
     if (sortOpen.value) return "sort";
     if (advancedOpen.value) return "advanced";
-    if (assistantOpen.value) return "assistant";
 
     return null;
 });
@@ -588,12 +610,6 @@ const anchorFor = (menu: MenuKey) => {
         sort: sortBtn,
         advanced: advancedBtn,
     };
-    if (menu === "assistant") {
-        return [assistantBtnDesktop.value, assistantBtnMobile.value].find(
-            (button) => button?.getClientRects().length,
-        ) ?? null;
-    }
-
     return map[menu].value;
 };
 
@@ -626,7 +642,6 @@ const closeMenus = () => {
     serviceOpen.value = false;
     sortOpen.value = false;
     advancedOpen.value = false;
-    assistantOpen.value = false;
 };
 
 const toggleMenu = (menu: MenuKey) => {
@@ -637,9 +652,7 @@ const toggleMenu = (menu: MenuKey) => {
               ? serviceOpen.value
               : menu === "sort"
                 ? sortOpen.value
-                : menu === "advanced"
-                  ? advancedOpen.value
-                  : assistantOpen.value;
+                : advancedOpen.value;
 
     closeMenus();
     if (wasOpen) return;
@@ -647,15 +660,73 @@ const toggleMenu = (menu: MenuKey) => {
     if (menu === "location") locationOpen.value = true;
     else if (menu === "service") serviceOpen.value = true;
     else if (menu === "sort") sortOpen.value = true;
-    else if (menu === "advanced") advancedOpen.value = true;
-    else assistantOpen.value = true;
+    else advancedOpen.value = true;
 
     updatePosition();
 };
 
-const applyAssistantFilters = (filters: SearchFilters) => {
-    emit("apply-assistant-filters", filters);
-    assistantOpen.value = false;
+const searchWithAi = async () => {
+    const text = searchName.value.trim();
+    if (assistantLoading.value) return;
+    assistantError.value = "";
+
+    if (text.length < 2) {
+        assistantError.value =
+            "Enter a provider, service, or amenity to search.";
+        return;
+    }
+
+    locationOpen.value = false;
+    serviceOpen.value = false;
+    sortOpen.value = false;
+    advancedOpen.value = false;
+    mobileFiltersOpen.value = false;
+    assistantLoading.value = true;
+
+    try {
+        const response = await $fetch<{
+            can_search: boolean;
+            reply: string;
+            filters: SearchFilters;
+        }>(`${config.public.backendApi}/api/branches/ai-search`, {
+            method: "POST",
+            body: {
+                message: text,
+                history: [],
+                current_filters: {
+                    provider_name: "",
+                    amenity: String(route.query.amenity ?? ""),
+                    location: String(searchLocation.value ?? ""),
+                    plan_code: String(planCodeType.value ?? "C"),
+                    contract_category: String(
+                        route.query.contract_category ?? "",
+                    ),
+                    accommodation_type: String(
+                        route.query.accommodation_type ?? "",
+                    ),
+                    billing_cycle: String(route.query.billing_cycle ?? ""),
+                },
+            },
+        });
+
+        if (!response.can_search || !response.filters) {
+            assistantError.value =
+                response.reply ||
+                "Please add a provider, service, or amenity to search.";
+            return;
+        }
+
+        displayedAiQuery.value = response.filters.amenity ? text : "";
+        submittedSearchName.value = response.filters.provider_name;
+        emit("apply-assistant-filters", response.filters);
+    } catch (error: any) {
+        assistantError.value = String(
+            error?.data?.message ??
+                "AI search is unavailable. Please try again.",
+        );
+    } finally {
+        assistantLoading.value = false;
+    }
 };
 
 const props = defineProps<{
@@ -685,15 +756,12 @@ const activeSortOption = ref((route.query.sort as string) ?? "recommended");
 const searchName = ref(
     (route.query.provider_name as string) ?? props.searchName ?? "",
 );
-
-let searchDebounce: ReturnType<typeof setTimeout> | undefined;
+const submittedSearchName = ref(searchName.value);
+const displayedAiQuery = ref("");
 
 watch(searchName, () => {
-    clearTimeout(searchDebounce);
-    searchDebounce = setTimeout(() => updateQuery(), 400);
+    assistantError.value = "";
 });
-
-onBeforeUnmount(() => clearTimeout(searchDebounce));
 
 const searchLocation = ref(
     (route.query.location as string) ?? props.searchLocation ?? "",
@@ -729,13 +797,18 @@ const sortLabel = computed(() => {
 
 function buildQuery() {
     return {
-        provider_name: String(searchName.value ?? ""),
+        provider_name: String(submittedSearchName.value ?? ""),
         location: String(searchLocation.value ?? ""),
         lat: String(lat.value ?? ""),
         long: String(long.value ?? ""),
         plan_code: String(planCodeType.value ?? "C"),
         sort: String(activeSortOption.value ?? "recommended"),
         contract_category: String(route.query.contract_category ?? ""),
+        amenity:
+            searchName.value === String(route.query.provider_name ?? "") ||
+            searchName.value === displayedAiQuery.value
+                ? String(route.query.amenity ?? "")
+                : "",
         accommodation_type: String(route.query.accommodation_type ?? ""),
         billing_cycle: String(route.query.billing_cycle ?? ""),
     };
@@ -751,6 +824,7 @@ const updateQuery = () => {
         plan_code: String(route.query.plan_code ?? "C"),
         sort: String(route.query.sort ?? "recommended"),
         contract_category: String(route.query.contract_category ?? ""),
+        amenity: String(route.query.amenity ?? ""),
         accommodation_type: String(route.query.accommodation_type ?? ""),
         billing_cycle: String(route.query.billing_cycle ?? ""),
     };
@@ -802,6 +876,8 @@ function resetFilters() {
     closeMenus();
 
     searchName.value = "";
+    submittedSearchName.value = "";
+    displayedAiQuery.value = "";
     searchLocation.value = "";
     lat.value = "";
     long.value = "";
@@ -816,7 +892,13 @@ function resetFilters() {
 watch(
     () => route.query,
     (query) => {
-        searchName.value = (query.provider_name as string) ?? "";
+        submittedSearchName.value = (query.provider_name as string) ?? "";
+        if (query.amenity && displayedAiQuery.value) {
+            searchName.value = displayedAiQuery.value;
+        } else {
+            displayedAiQuery.value = "";
+            searchName.value = submittedSearchName.value;
+        }
         searchLocation.value = (query.location as string) ?? "";
         lat.value = (query.lat as string) ?? "";
         long.value = (query.long as string) ?? "";
@@ -831,6 +913,7 @@ const hasActiveFilters = computed(
         activeSortOption.value !== "recommended" ||
         !!searchLocation.value ||
         !!route.query.contract_category ||
+        !!route.query.amenity ||
         !!route.query.accommodation_type ||
         !!route.query.billing_cycle,
 );

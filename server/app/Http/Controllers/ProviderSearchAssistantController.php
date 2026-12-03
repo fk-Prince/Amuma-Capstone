@@ -26,12 +26,22 @@ class ProviderSearchAssistantController extends Controller
             'history.*.content' => ['required', 'string', 'max:300'],
             'current_filters' => ['sometimes', 'array'],
             'current_filters.provider_name' => ['nullable', 'string', 'max:120'],
+            'current_filters.amenity' => ['nullable', 'string', 'max:120'],
             'current_filters.location' => ['nullable', 'string', 'max:120'],
             'current_filters.plan_code' => ['nullable', Rule::in(['', ...self::ALLOWED_PLAN_CODES])],
             'current_filters.contract_category' => ['nullable', Rule::in(['', ...self::ALLOWED_CATEGORIES])],
             'current_filters.accommodation_type' => ['nullable', Rule::in(['', ...self::ALLOWED_ACCOMMODATIONS])],
             'current_filters.billing_cycle' => ['nullable', Rule::in(['', ...self::ALLOWED_BILLING_CYCLES])],
         ]);
+
+        $amenityFilters = $this->deterministicAmenityFilters($validated['message']);
+        if ($amenityFilters !== null) {
+            return response()->json([
+                'can_search' => true,
+                'reply' => 'Searching providers with those filters.',
+                'filters' => $amenityFilters,
+            ]);
+        }
 
         $apiKey = config('services.gemini.api_key');
         if (!is_string($apiKey) || trim($apiKey) === '') {
@@ -61,6 +71,7 @@ class ProviderSearchAssistantController extends Controller
                     'type' => 'object',
                     'properties' => [
                         'provider_name' => ['type' => 'string'],
+                        'amenity' => ['type' => 'string'],
                         'location' => ['type' => 'string'],
                         'plan_code' => ['type' => 'string', 'enum' => self::ALLOWED_PLAN_CODES],
                         'contract_category' => ['type' => 'string', 'enum' => ['', ...self::ALLOWED_CATEGORIES]],
@@ -69,6 +80,7 @@ class ProviderSearchAssistantController extends Controller
                     ],
                     'required' => [
                         'provider_name',
+                        'amenity',
                         'location',
                         'plan_code',
                         'contract_category',
@@ -82,17 +94,18 @@ class ProviderSearchAssistantController extends Controller
 
         $systemInstruction = <<<'INSTRUCTIONS'
             You interpret natural-language searches for a home-care and residential-care provider directory in the Philippines.
-            Return only the requested JSON structure. Do not name providers, invent services, make availability or price claims, or give medical advice. You do not have access to provider records; the application will perform the actual search after you return filters.
+            Return only the requested JSON structure. Do not invent provider names or services, make availability or price claims, or give medical advice. Extract provider names and service terms only when the user supplies them. You do not have access to provider records; the application will perform the actual search after you return filters.
 
             Extract only these filters:
-            - provider_name: provider, agency, service, or facility-feature keyword such as swimming pool; the search checks names and descriptions
+            - provider_name: provider, agency, or care-service name
+            - amenity: facility feature such as swimming pool, garden, parking, or elevator
             - location: a city, province, or address mentioned by the user
             - plan_code: A for homecare, B for in-house/residential facility, C for either or when no preference is given
             - contract_category: Homecare or Facility when clearly requested, otherwise empty
             - accommodation_type: ADL, VIP, or COMMON when clearly requested, otherwise empty
             - billing_cycle: HOURLY, MONTHLY, YEARLY, or OPEN when clearly requested, otherwise empty
 
-            Use current applied filters and earlier chat only as context. Preserve them for follow-up requests such as "also hourly" or "same area, but VIP". Replace them when the user clearly starts a new search. ADL refers to homecare; VIP and COMMON refer to facility accommodation. Facility features such as a swimming pool, garden, parking, or elevator are valid provider-search terms. For "swimming pool in Davao", set provider_name to "swimming pool", location to "Davao", and select Facility unless the user clearly requests homecare. Any named care service, provider, amenity, or location is an actionable search. Never claim that a provider is available.
+            Use current applied filters and earlier chat only as context. Preserve them for follow-up requests such as "also hourly" or "same area, but VIP". Replace them when the user clearly starts a new search. ADL refers to homecare; VIP and COMMON refer to facility accommodation. Separate a provider name from an amenity when both appear: for "AMUMA swimming pool", set provider_name to "AMUMA" and amenity to "swimming pool". For "swimming pool in Davao", set amenity to "swimming pool", location to "Davao", leave provider_name empty, and select Facility unless the user clearly requests homecare. Amenity matching searches provider descriptions and service/contract descriptions. Any named care service, provider, amenity, or location is an actionable search. Never claim that a provider is available.
             INSTRUCTIONS;
 
         try {
@@ -173,7 +186,20 @@ class ProviderSearchAssistantController extends Controller
         ) === 1;
 
         if ($isFacilityAmenitySearch) {
-            $filters['provider_name'] = trim((string) ($filters['provider_name'] ?? '')) ?: $amenityMatch[1];
+            $filters['amenity'] = $amenityMatch[1];
+
+            $providerName = preg_replace(
+                '/\\b' . preg_quote($amenityMatch[1], '/') . '\\b/i',
+                ' ',
+                $validated['message']
+            );
+            $providerName = preg_replace('/\\b(?:in|near|around)\\s+[\\p{L}][\\p{L} .-]*$/iu', ' ', (string) $providerName);
+            $providerName = trim(preg_replace('/\\b(?:in|near|around|at|with|has|having)\\b|[,?.!]+/i', ' ', (string) $providerName));
+            $providerName = trim(preg_replace('/\\s+/', ' ', $providerName));
+            if (preg_match('/^(?:facility|facilities|provider|providers|branch|branches)$/i', $providerName)) {
+                $providerName = '';
+            }
+            $filters['provider_name'] = $providerName;
 
             if (empty($filters['location']) && preg_match(
                 '/\b(?:in|near|around)\s+([\p{L}][\p{L} .-]*)\s*[?.!]*$/iu',
@@ -220,6 +246,7 @@ class ProviderSearchAssistantController extends Controller
                 : 'Tell me the care type, service, accommodation, billing cycle, or location you want to search.',
             'filters' => [
                 'provider_name' => mb_substr(trim((string) ($filters['provider_name'] ?? '')), 0, 120),
+                'amenity' => mb_substr(trim((string) ($filters['amenity'] ?? '')), 0, 120),
                 'location' => mb_substr(trim((string) ($filters['location'] ?? '')), 0, 120),
                 'plan_code' => $planCode,
                 'contract_category' => $category ?? '',
@@ -227,5 +254,61 @@ class ProviderSearchAssistantController extends Controller
                 'billing_cycle' => $billingCycle ?? '',
             ],
         ]);
+    }
+
+    private function deterministicAmenityFilters(string $message): ?array
+    {
+        $amenityMatch = [];
+        if (preg_match(
+            '/\b(swimming\s+pool|pool|garden|parking|wifi|wi[\s-]?fi|elevator|lift|wheelchair\s+access|generator)\b/i',
+            $message,
+            $amenityMatch
+        ) !== 1) {
+            return null;
+        }
+
+        $amenity = $amenityMatch[1];
+        $location = '';
+        if (preg_match(
+            '/\b(?:in|near|around)\s+([\p{L}][\p{L} .-]*)\s*[?.!]*$/iu',
+            $message,
+            $locationMatch
+        ) === 1) {
+            $location = trim($locationMatch[1]);
+        }
+
+        $providerName = preg_replace(
+            '/\\b' . preg_quote($amenity, '/') . '\\b/i',
+            ' ',
+            $message
+        );
+        $providerName = preg_replace('/\b(?:in|near|around)\s+[\p{L}][\p{L} .-]*$/iu', ' ', (string) $providerName);
+        $providerName = preg_replace('/^\s*(?:find|search|show|look\s+for)\s+/i', '', (string) $providerName);
+        $providerName = trim(preg_replace('/\b(?:with|has|having)\b|[,?.!]+/i', ' ', (string) $providerName));
+        $providerName = trim(preg_replace('/\s+/', ' ', $providerName));
+        if (preg_match('/^(?:a|an|the)?\s*(?:facility|facilities|provider|providers|branch|branches)?$/i', $providerName)) {
+            $providerName = '';
+        }
+
+        $isHomecare = preg_match('/\b(homecare|adl|caregiver)\b/i', $message) === 1;
+        $category = $isHomecare ? 'Homecare' : 'Facility';
+        $accommodation = preg_match('/\bVIP\b/i', $message)
+            ? 'VIP'
+            : (preg_match('/\bCOMMON\b/i', $message) ? 'COMMON' : '');
+        $billingCycle = preg_match('/\bhourly\b/i', $message)
+            ? 'HOURLY'
+            : (preg_match('/\bmonthly\b/i', $message)
+                ? 'MONTHLY'
+                : (preg_match('/\byearly|annually\b/i', $message) ? 'YEARLY' : ''));
+
+        return [
+            'provider_name' => mb_substr($providerName, 0, 120),
+            'amenity' => mb_substr($amenity, 0, 120),
+            'location' => mb_substr($location, 0, 120),
+            'plan_code' => $isHomecare ? 'A' : 'B',
+            'contract_category' => $category,
+            'accommodation_type' => $accommodation,
+            'billing_cycle' => $billingCycle,
+        ];
     }
 }
