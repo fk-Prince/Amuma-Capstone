@@ -195,6 +195,19 @@ class BranchRepository
                         ->where('is_available', true)
                         ->where('service_name', 'ILIKE', $search)));
             })
+            ->when(
+                !empty($filters['contract_category'])
+                    || !empty($filters['accommodation_type'])
+                    || !empty($filters['billing_cycle']),
+                function ($query) use ($filters) {
+                    $query->whereHas('contracts', function ($contract) use ($filters) {
+                        $contract->where('is_active', true)
+                            ->when(!empty($filters['contract_category']), fn($q) => $q->where('category', $filters['contract_category']))
+                            ->when(!empty($filters['accommodation_type']), fn($q) => $q->where('accommodation_type', $filters['accommodation_type']))
+                            ->when(!empty($filters['billing_cycle']), fn($q) => $q->where('billing_cycle', $filters['billing_cycle']));
+                    });
+                }
+            )
 
             ->when(
                 !empty($filters['plan_code']) && $filters['plan_code'] !== 'C',

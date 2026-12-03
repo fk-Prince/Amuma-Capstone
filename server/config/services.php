@@ -40,6 +40,10 @@ return [
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect'      => env('GOOGLE_REDIRECT_URL'),
     ],
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-3.1-flash-lite'),
+    ],
     'xendit' => [
         'secret_key'     => env('XENDIT_SECRET_KEY'),
         'public_key'     => env('XENDIT_PUBLIC_KEY'),

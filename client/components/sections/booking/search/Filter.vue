@@ -70,6 +70,23 @@
                     </button>
                 </div>
 
+                <!-- AI provider search trigger -->
+                <div class="relative shrink-0">
+                    <button
+                        ref="assistantBtnDesktop"
+                        type="button"
+                        class="flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-medium transition-colors"
+                        :class="assistantOpen
+                            ? 'border-primary bg-primary/5 text-primary'
+                            : 'border-primary/30 bg-white text-primary hover:bg-primary/5 dark:bg-secondary dark:border-primary-400/30'"
+                        :aria-expanded="assistantOpen"
+                        @click="toggleMenu('assistant')"
+                    >
+                        <Sparkles class="h-3.5 w-3.5" />
+                        Search with AI
+                    </button>
+                </div>
+
                 <!-- Filters (advanced panel) trigger -->
                 <div class="relative ml-auto shrink-0">
                     <button
@@ -358,6 +375,23 @@
                     </div>
                 </div>
             </transition>
+
+            <!-- AI provider search panel -->
+            <transition name="fade-slide">
+                <div
+                    v-if="assistantOpen"
+                    class="fixed z-[70] w-[36rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-white/10 dark:bg-secondary"
+                    :style="{
+                        top: menuPos.top + 'px',
+                        left: `max(0.5rem, min(${menuPos.left}px, calc(100vw - 36.5rem)))`,
+                    }"
+                >
+                    <ProviderSearchAssistant
+                        @apply-filters="applyAssistantFilters"
+                        @close="assistantOpen = false"
+                    />
+                </div>
+            </transition>
         </Teleport>
     </header>
 
@@ -392,6 +426,19 @@ border-b border-slate-200/50 bg-white shadow-sm sticky top-0 z-40 dark:bg-second
                         v-if="hasActiveFilters"
                         class="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-primary"
                     />
+                </button>
+
+                <button
+                    ref="assistantBtnMobile"
+                    type="button"
+                    class="flex h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-primary/30 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/5"
+                    :class="assistantOpen ? 'bg-primary/5' : 'bg-white dark:bg-secondary'"
+                    :aria-expanded="assistantOpen"
+                    aria-label="Search with AI"
+                    @click="toggleMenu('assistant')"
+                >
+                    <Sparkles class="h-4 w-4" />
+                    Search with AI
                 </button>
             </div>
 
@@ -477,6 +524,7 @@ border-b border-slate-200/50 bg-white shadow-sm sticky top-0 z-40 dark:bg-second
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import BaseInput from "~/components/ui/BaseInput.vue";
 import Combobox from "~/components/ui/Combobox.vue";
+import ProviderSearchAssistant from "~/components/sections/booking/search/ProviderSearchAssistant.vue";
 import Location from "~/components/icons/location.vue";
 import Dropdown from "~/components/icons/dropdown.vue";
 import {
@@ -484,7 +532,21 @@ import {
     HeartPulse,
     ArrowUpDown,
     SlidersHorizontal,
+    Sparkles,
 } from "lucide-vue-next";
+
+type SearchFilters = {
+    provider_name: string;
+    location: string;
+    plan_code: string;
+    contract_category: string;
+    accommodation_type: string;
+    billing_cycle: string;
+};
+
+const emit = defineEmits<{
+    (event: "apply-assistant-filters", filters: SearchFilters): void;
+}>();
 
 const route = useRoute();
 const router = useRouter();
@@ -493,30 +555,31 @@ const locationOpen = ref(false);
 const serviceOpen = ref(false);
 const sortOpen = ref(false);
 const advancedOpen = ref(false);
+const assistantOpen = ref(false);
 const mobileFiltersOpen = ref(false);
 const locating = ref(false);
 
-type MenuKey = "location" | "service" | "sort" | "advanced";
+type MenuKey = "location" | "service" | "sort" | "advanced" | "assistant";
 
 // Trigger button refs, used to position the teleported panels
 const locationBtn = ref<HTMLElement | null>(null);
 const serviceBtn = ref<HTMLElement | null>(null);
 const sortBtn = ref<HTMLElement | null>(null);
 const advancedBtn = ref<HTMLElement | null>(null);
+const assistantBtnDesktop = ref<HTMLElement | null>(null);
+const assistantBtnMobile = ref<HTMLElement | null>(null);
 
 const menuPos = ref({ top: 0, left: 0, right: 0 });
 
-const activeMenu = computed<MenuKey | null>(() =>
-    locationOpen.value
-        ? "location"
-        : serviceOpen.value
-          ? "service"
-          : sortOpen.value
-            ? "sort"
-            : advancedOpen.value
-              ? "advanced"
-              : null,
-);
+const activeMenu = computed<MenuKey | null>(() => {
+    if (locationOpen.value) return "location";
+    if (serviceOpen.value) return "service";
+    if (sortOpen.value) return "sort";
+    if (advancedOpen.value) return "advanced";
+    if (assistantOpen.value) return "assistant";
+
+    return null;
+});
 
 const anchorFor = (menu: MenuKey) => {
     const map = {
@@ -525,6 +588,12 @@ const anchorFor = (menu: MenuKey) => {
         sort: sortBtn,
         advanced: advancedBtn,
     };
+    if (menu === "assistant") {
+        return [assistantBtnDesktop.value, assistantBtnMobile.value].find(
+            (button) => button?.getClientRects().length,
+        ) ?? null;
+    }
+
     return map[menu].value;
 };
 
@@ -557,6 +626,7 @@ const closeMenus = () => {
     serviceOpen.value = false;
     sortOpen.value = false;
     advancedOpen.value = false;
+    assistantOpen.value = false;
 };
 
 const toggleMenu = (menu: MenuKey) => {
@@ -567,7 +637,9 @@ const toggleMenu = (menu: MenuKey) => {
               ? serviceOpen.value
               : menu === "sort"
                 ? sortOpen.value
-                : advancedOpen.value;
+                : menu === "advanced"
+                  ? advancedOpen.value
+                  : assistantOpen.value;
 
     closeMenus();
     if (wasOpen) return;
@@ -575,9 +647,15 @@ const toggleMenu = (menu: MenuKey) => {
     if (menu === "location") locationOpen.value = true;
     else if (menu === "service") serviceOpen.value = true;
     else if (menu === "sort") sortOpen.value = true;
-    else advancedOpen.value = true;
+    else if (menu === "advanced") advancedOpen.value = true;
+    else assistantOpen.value = true;
 
     updatePosition();
+};
+
+const applyAssistantFilters = (filters: SearchFilters) => {
+    emit("apply-assistant-filters", filters);
+    assistantOpen.value = false;
 };
 
 const props = defineProps<{
@@ -657,6 +735,9 @@ function buildQuery() {
         long: String(long.value ?? ""),
         plan_code: String(planCodeType.value ?? "C"),
         sort: String(activeSortOption.value ?? "recommended"),
+        contract_category: String(route.query.contract_category ?? ""),
+        accommodation_type: String(route.query.accommodation_type ?? ""),
+        billing_cycle: String(route.query.billing_cycle ?? ""),
     };
 }
 
@@ -669,6 +750,9 @@ const updateQuery = () => {
         long: String(route.query.long ?? ""),
         plan_code: String(route.query.plan_code ?? "C"),
         sort: String(route.query.sort ?? "recommended"),
+        contract_category: String(route.query.contract_category ?? ""),
+        accommodation_type: String(route.query.accommodation_type ?? ""),
+        billing_cycle: String(route.query.billing_cycle ?? ""),
     };
 
     if (JSON.stringify(current) === JSON.stringify(query)) {
@@ -745,7 +829,10 @@ const hasActiveFilters = computed(
     () =>
         planCodeType.value !== "C" ||
         activeSortOption.value !== "recommended" ||
-        !!searchLocation.value,
+        !!searchLocation.value ||
+        !!route.query.contract_category ||
+        !!route.query.accommodation_type ||
+        !!route.query.billing_cycle,
 );
 </script>
 

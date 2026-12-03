@@ -92,7 +92,10 @@ class BranchService
         $filters = [
             'city' => $city,
             'provider_name' => $payload['provider_name'],
-            'plan_code' => $payload['plan_code']
+            'plan_code' => $payload['plan_code'],
+            'contract_category' => $payload['contract_category'] ?? null,
+            'accommodation_type' => $payload['accommodation_type'] ?? null,
+            'billing_cycle' => $payload['billing_cycle'] ?? null,
         ];
 
         $branch = $this->branchRepository->getFilterBranches(

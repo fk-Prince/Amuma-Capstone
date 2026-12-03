@@ -26,6 +26,7 @@ use App\Http\Controllers\PatientAccessController;
 use App\Http\Controllers\CaregiverShiftController;
 use App\Http\Controllers\PatientAdmissionController;
 use App\Http\Controllers\PatientActivityController;
+use App\Http\Controllers\ProviderSearchAssistantController;
 use App\Http\Controllers\EmployeeNoteController;
 use App\Http\Controllers\PatientController;
 use App\Http\Controllers\MessageController;
@@ -82,6 +83,7 @@ Route::prefix('branches')->group(function () {
     // PUBLIC BRANCHES
     Route::get('/featured', [BranchController::class, 'retrieveFeaturedBranch']);
     Route::get('/filtered', [BranchController::class, 'retrieveFilteredBranch']);
+    Route::post('/ai-search', [ProviderSearchAssistantController::class, 'interpret'])->middleware('throttle:15,1');
     Route::get('/{uuid}/health-providers', [BranchController::class, 'healthProviders']);
     Route::get('/{uuid}/terms', [BranchController::class, 'terms']);
     Route::post('/{uuid}/inquiries', [InquiryController::class, 'store'])->middleware('throttle:5,1');

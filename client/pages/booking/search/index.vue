@@ -30,7 +30,7 @@
                 </p>
 
                 <div class="mt-6">
-                    <Filter />
+                    <Filter @apply-assistant-filters="applyAssistantFilters" />
                 </div>
             </div>
         </div>
@@ -298,6 +298,9 @@ const l = async (opts: { append?: boolean } = {}) => {
             lat: route.query.lat ?? "",
             long: route.query.long ?? "",
             plan_code: route.query.plan_code ?? "",
+            contract_category: route.query.contract_category ?? "",
+            accommodation_type: route.query.accommodation_type ?? "",
+            billing_cycle: route.query.billing_cycle ?? "",
             sort: route.query.sort ?? "recommended",
             per_page: PER_PAGE,
             page: page.value,
@@ -338,6 +341,18 @@ const resetFilters = () => {
         query: {
             plan_code: "C",
             sort: "recommended",
+        },
+    });
+};
+
+const applyAssistantFilters = async (filters: Record<string, string>) => {
+    await router.replace({
+        query: {
+            ...route.query,
+            ...filters,
+            lat: "",
+            long: "",
+            sort: route.query.sort ?? "recommended",
         },
     });
 };

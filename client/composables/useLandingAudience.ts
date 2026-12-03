@@ -6,14 +6,6 @@ import {
     type LandingAudience,
 } from "~/utils/landingAudience";
 
-export type { LandingAudience };
-export {
-    AGENCY_LANDING,
-    FAMILY_LANDING,
-    audienceOf,
-    landingPathFor,
-} from "~/utils/landingAudience";
-
 export const useLandingAudience = () => {
     const user = useAuthUser();
     const hydrated = ref(false);
