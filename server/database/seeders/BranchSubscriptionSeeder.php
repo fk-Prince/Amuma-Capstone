@@ -294,7 +294,10 @@ class BranchSubscriptionSeeder extends Seeder
                     };
 
                     $branch = Branch::updateOrCreate(
-                        ['branch_id' => $existingBranch?->branch_id],
+                        $existingBranch ? ['branch_id' => $existingBranch->branch_id] : [
+                            'agency_id' => $agency->agency_id,
+                            'name' => $name,
+                        ],
                         [
                             'agency_id' => $agency->agency_id,
                             'location_id' => $location->location_id,
@@ -322,6 +325,7 @@ class BranchSubscriptionSeeder extends Seeder
                             'type' => $n < $includedBranches
                                 ? BranchSubscription::TYPE_INCLUDED
                                 : BranchSubscription::TYPE_ADDITIONAL,
+                            'plan_id' => $this->branchPlanId($plan, $n, $plans),
                             'status' => match ($effectiveStatus) {
                                 'pending' => BranchSubscription::STATUS_PENDING,
                                 'rejected' => BranchSubscription::STATUS_REJECTED,
@@ -422,6 +426,19 @@ class BranchSubscriptionSeeder extends Seeder
         }
 
         return Location::create($attributes);
+    }
+
+    private function branchPlanId(Plan $subscriptionPlan, int $branchIndex, $plans): ?int
+    {
+        if ($subscriptionPlan->plan_code !== Plan::CODE_HYBRID || $branchIndex === 0) {
+            return null;
+        }
+
+        $branchPlanCode = $branchIndex % 2 === 1
+            ? Plan::CODE_HOMECARE
+            : Plan::CODE_FACILITY;
+
+        return $plans["{$branchPlanCode}-{$subscriptionPlan->type}"]?->plan_id;
     }
 
     private function logDecision(
