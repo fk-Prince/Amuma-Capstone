@@ -670,6 +670,17 @@ const searchWithAi = async () => {
     if (assistantLoading.value) return;
     assistantError.value = "";
 
+    if (!text) {
+        searchName.value = "";
+        submittedSearchName.value = "";
+        displayedAiQuery.value = "";
+        const query = buildQuery();
+        query.provider_name = "";
+        query.amenity = "";
+        router.replace({ query });
+        return;
+    }
+
     if (text.length < 2) {
         assistantError.value =
             "Enter a provider, service, or amenity to search.";
