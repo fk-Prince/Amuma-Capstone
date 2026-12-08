@@ -83,13 +83,14 @@
                 :placeholder="placeholder"
                 @keydown="blockSignKeys"
                 @keydown.enter.prevent="emit('enter')"
+                @focus="emit('focus', $event)"
                 class="flex-1 min-w-0 px-3.5 py-2.5 text-sm text-slate-800 dark:text-white bg-transparent outline-none placeholder:text-slate-400 dark:placeholder:text-gray-500"
                 :class="[
                     hasPrefix ? 'pl-2' : '',
                     readonly ? 'cursor-default' : '',
                     inputClass,
                 ]"
-                @blur="validateSelf"
+                @blur="handleBlur"
                 :disabled="disabled"
                 :readonly="readonly"
             />
@@ -232,7 +233,7 @@ const props = defineProps({
     },
 });
 
-const emit = defineEmits(["update:modelValue", "enter"]);
+const emit = defineEmits(["update:modelValue", "enter", "focus", "blur"]);
 
 const externalError = ref(props.error);
 const localError = ref("");
@@ -254,6 +255,11 @@ function validateSelf() {
     localError.value = result.success
         ? ""
         : (result.error.issues[0]?.message ?? "Invalid value");
+}
+
+function handleBlur() {
+    validateSelf();
+    emit("blur");
 }
 
 const value = computed({

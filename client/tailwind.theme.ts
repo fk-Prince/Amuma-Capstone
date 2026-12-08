@@ -1,5 +1,4 @@
-// Primary/accent are driven by CSS variables (see assets/css/main.css) so users can
-// pick their own color combo. `<alpha-value>` keeps opacity modifiers like bg-primary-500/20 working.
+
 const rgbVar = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
 const STEPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
 const scale = (name: string) => ({

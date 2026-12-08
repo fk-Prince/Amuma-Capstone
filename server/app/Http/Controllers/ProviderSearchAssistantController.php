@@ -34,7 +34,10 @@ class ProviderSearchAssistantController extends Controller
             'current_filters.billing_cycle' => ['nullable', Rule::in(['', ...self::ALLOWED_BILLING_CYCLES])],
         ]);
 
-        $amenityFilters = $this->deterministicAmenityFilters($validated['message']);
+        $amenityFilters = $this->deterministicAmenityFilters(
+            $validated['message'],
+            $validated['current_filters'] ?? [],
+        );
         if ($amenityFilters !== null) {
             return response()->json([
                 'can_search' => true,
@@ -256,7 +259,7 @@ class ProviderSearchAssistantController extends Controller
         ]);
     }
 
-    private function deterministicAmenityFilters(string $message): ?array
+    private function deterministicAmenityFilters(string $message, array $currentFilters = []): ?array
     {
         $amenityMatch = [];
         if (preg_match(
@@ -268,7 +271,7 @@ class ProviderSearchAssistantController extends Controller
         }
 
         $amenity = $amenityMatch[1];
-        $location = '';
+        $location = trim((string) ($currentFilters['location'] ?? ''));
         if (preg_match(
             '/\b(?:in|near|around)\s+([\p{L}][\p{L} .-]*)\s*[?.!]*$/iu',
             $message,
@@ -284,6 +287,7 @@ class ProviderSearchAssistantController extends Controller
         );
         $providerName = preg_replace('/\b(?:in|near|around)\s+[\p{L}][\p{L} .-]*$/iu', ' ', (string) $providerName);
         $providerName = preg_replace('/^\s*(?:find|search|show|look\s+for)\s+/i', '', (string) $providerName);
+        $providerName = preg_replace('/\b(?:VIP|COMMON|ADL|facility|facilities|homecare|caregiver|nurse|hourly|monthly|yearly|annually)\b/i', ' ', (string) $providerName);
         $providerName = trim(preg_replace('/\b(?:with|has|having)\b|[,?.!]+/i', ' ', (string) $providerName));
         $providerName = trim(preg_replace('/\s+/', ' ', $providerName));
         if (preg_match('/^(?:a|an|the)?\s*(?:facility|facilities|provider|providers|branch|branches)?$/i', $providerName)) {
@@ -294,12 +298,20 @@ class ProviderSearchAssistantController extends Controller
         $category = $isHomecare ? 'Homecare' : 'Facility';
         $accommodation = preg_match('/\bVIP\b/i', $message)
             ? 'VIP'
-            : (preg_match('/\bCOMMON\b/i', $message) ? 'COMMON' : '');
+            : (preg_match('/\bCOMMON\b/i', $message)
+                ? 'COMMON'
+                : (in_array($currentFilters['accommodation_type'] ?? '', self::ALLOWED_ACCOMMODATIONS, true)
+                    ? $currentFilters['accommodation_type']
+                    : ''));
         $billingCycle = preg_match('/\bhourly\b/i', $message)
             ? 'HOURLY'
             : (preg_match('/\bmonthly\b/i', $message)
                 ? 'MONTHLY'
-                : (preg_match('/\byearly|annually\b/i', $message) ? 'YEARLY' : ''));
+                : (preg_match('/\byearly|annually\b/i', $message)
+                    ? 'YEARLY'
+                    : (in_array($currentFilters['billing_cycle'] ?? '', self::ALLOWED_BILLING_CYCLES, true)
+                        ? $currentFilters['billing_cycle']
+                        : '')));
 
         return [
             'provider_name' => mb_substr($providerName, 0, 120),

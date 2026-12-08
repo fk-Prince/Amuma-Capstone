@@ -8,6 +8,7 @@ use App\Models\Branch;
 use App\Models\BranchImage;
 use App\Models\BranchSubscription;
 use App\Models\EmployeeBranch;
+use App\Models\Location;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\SubscriptionPayment;
@@ -270,6 +271,155 @@ class BranchRepository
         }
 
         return $query->paginate($perPage);
+    }
+
+    public function getPublicBranchCities(int $limit, int $offset = 0, string $search = ''): array
+    {
+        $cities = Location::query()
+            ->select('city')
+            ->whereNotNull('city')
+            ->where('city', '<>', '')
+            ->when(trim($search) !== '', fn($query) => $query->where('city', 'ILIKE', '%' . trim($search) . '%'))
+            ->whereHas('branchLocations', fn($branch) => $branch
+                ->where('status', Branch::STATUS_VERIFIED)
+                ->onLivePlan()
+                ->setupComplete()
+                ->whereHas('agencies', fn($agency) => $agency->where('status', Branch::STATUS_VERIFIED)))
+            ->distinct()
+            ->orderBy('city')
+            ->offset($offset)
+            ->limit($limit + 1)
+            ->pluck('city');
+
+        $hasMore = $cities->count() > $limit;
+        $data = $cities->take($limit)->values();
+
+        return [
+            'data' => $data,
+            'has_more' => $hasMore,
+            'next_offset' => $offset + $data->count(),
+        ];
+    }
+
+    public function getPublicSearchSuggestions(int $limit, int $offset = 0, string $search = ''): array
+    {
+        $branches = Branch::query()
+            ->select(['branch_id', 'agency_id', 'location_id', 'name', 'description'])
+            ->where('status', Branch::STATUS_VERIFIED)
+            ->onLivePlan()
+            ->setupComplete()
+            ->whereHas('agencies', fn($agency) => $agency->where('status', Branch::STATUS_VERIFIED))
+            ->with([
+                'location:location_id,city',
+                'agencies:agency_id,name,description',
+                'services' => fn($service) => $service
+                    ->select(['service_id', 'branch_id', 'service_name', 'description'])
+                    ->whereIn('type', ['online', 'both'])
+                    ->where('is_available', true),
+                'contracts' => fn($contract) => $contract
+                    ->select(['branch_contract_id', 'branch_id', 'category', 'accommodation_type', 'billing_cycle', 'description'])
+                    ->where('is_active', true)
+                    ->whereIn('category', ['Homecare', 'Facility']),
+            ])
+            ->orderBy('branches.name')
+            ->get();
+
+        $amenityPatterns = [
+            '/\b(?:swimming[\s-]+pool|pool)\b/i',
+            '/\bgarden\b/i',
+            '/\bparking\b/i',
+            '/\bwi[\s-]?fi\b/i',
+            '/\belevator\b/i',
+            '/\blift\b/i',
+            '/\bwheelchair\s+access\b/i',
+            '/\bgenerator\b/i',
+        ];
+
+        $suggestions = $branches
+            ->flatMap(function (Branch $branch) use ($amenityPatterns) {
+                $city = trim((string) $branch->location?->city);
+                $branchName = trim((string) $branch->name);
+                $agencyName = trim((string) $branch->agencies?->name);
+                $suggestions = [];
+
+                if ($branchName !== '') {
+                    $suggestions[] = $branchName;
+                }
+                if ($agencyName !== '' && $agencyName !== $branchName) {
+                    $suggestions[] = $agencyName;
+                }
+
+                foreach ($branch->services as $service) {
+                    $serviceName = trim((string) $service->service_name);
+                    if ($serviceName !== '') {
+                        $suggestions[] = $serviceName;
+                    }
+                }
+
+                $descriptionText = collect([
+                    $branch->description,
+                    $branch->agencies?->description,
+                    ...$branch->services->pluck('description')->all(),
+                ])
+                    ->filter()
+                    ->map(fn($description) => strip_tags((string) $description))
+                    ->implode(' ');
+
+                foreach ($amenityPatterns as $pattern) {
+                    if (preg_match($pattern, $descriptionText, $match) === 1) {
+                        $suggestions[] = ucfirst(trim((string) $match[0]));
+                        if ($city !== '') {
+                            $suggestions[] = ucfirst(trim((string) $match[0])) . " in {$city}";
+                        }
+                    }
+                }
+
+                $contractSuggestions = $branch->contracts->flatMap(function ($contract) use ($amenityPatterns, $city) {
+                    $accommodation = strtoupper((string) $contract->accommodation_type);
+                    $suffix = $city !== '' ? " in {$city}" : '';
+                    $contractSuggestions = [];
+
+                    if ($contract->category === 'Facility') {
+                        $contractSuggestions[] = $accommodation !== ''
+                            ? "{$accommodation} facility{$suffix}"
+                            : "Facility care{$suffix}";
+                    } elseif ($contract->category === 'Homecare') {
+                        $contractSuggestions[] = trim("Homecare{$suffix}");
+                    }
+
+                    $description = strip_tags((string) $contract->description);
+
+                    foreach ($amenityPatterns as $pattern) {
+                        if (preg_match($pattern, $description, $match) === 1) {
+                            $label = $contract->category === 'Facility'
+                                ? ($accommodation !== '' ? "{$accommodation} facility" : 'Facility')
+                                : 'Homecare';
+                            $contractSuggestions[] = "{$label} with {$match[0]}{$suffix}";
+                        }
+                    }
+
+                    return $contractSuggestions;
+                });
+
+                return [...$suggestions, ...$contractSuggestions];
+            })
+            ->filter(fn($suggestion) => trim((string) $suggestion) !== '')
+            ->unique()
+            ->when(trim($search) !== '', fn($suggestions) => $suggestions->filter(
+                fn($suggestion) => stripos($suggestion, trim($search)) !== false
+            ))
+            ->sort()
+            ->values();
+
+        $page = $suggestions->slice($offset, $limit + 1)->values();
+        $hasMore = $page->count() > $limit;
+        $data = $page->take($limit)->values();
+
+        return [
+            'data' => $data,
+            'has_more' => $hasMore,
+            'next_offset' => $offset + $data->count(),
+        ];
     }
 
     private function orderByDistance($query, float $lat, float $long): void

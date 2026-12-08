@@ -11,6 +11,8 @@
                         placeholder="Search provider, service, or amenity"
                         input-class="px-4 py-2.5 rounded-full"
                         @enter="searchWithAi"
+                        @focus="openSearchSuggestions('search', $event)"
+                        @blur="closeSearchSuggestions"
                     >
                         <template #suffix>
                             <button
@@ -21,9 +23,16 @@
                                 class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/15 disabled:cursor-wait disabled:opacity-60 dark:bg-primary/15"
                                 @click.stop="searchWithAi"
                             >
-                                <LoaderCircle v-if="assistantLoading" class="h-3.5 w-3.5 animate-spin" />
+                                <LoaderCircle
+                                    v-if="assistantLoading"
+                                    class="h-3.5 w-3.5 animate-spin"
+                                />
                                 <Sparkles v-else class="h-3.5 w-3.5" />
-                                <span>{{ assistantLoading ? "Searching..." : "Search with AI" }}</span>
+                                <span>{{
+                                    assistantLoading
+                                        ? "Searching..."
+                                        : "Search with AI"
+                                }}</span>
                             </button>
                         </template>
                     </BaseInput>
@@ -154,6 +163,8 @@
                     <BaseInput
                         :model-value="searchLocation"
                         @update:model-value="onLocationInput"
+                        @focus="openSearchSuggestions('city', $event)"
+                        @blur="closeSearchSuggestions"
                         :placeholder="
                             locating ? 'Locating...' : 'Enter your city'
                         "
@@ -301,6 +312,8 @@
                             <BaseInput
                                 :model-value="searchLocation"
                                 @update:model-value="onLocationInput"
+                                @focus="openSearchSuggestions('city', $event)"
+                                @blur="closeSearchSuggestions"
                                 :placeholder="
                                     locating ? 'Locating...' : 'Enter your city'
                                 "
@@ -413,6 +426,8 @@
                         placeholder="Search provider, service, or amenity"
                         input-class="px-4 py-2.5 rounded-lg"
                         @enter="searchWithAi"
+                        @focus="openSearchSuggestions('search', $event)"
+                        @blur="closeSearchSuggestions"
                     >
                         <template #suffix>
                             <button
@@ -540,12 +555,30 @@
             </div>
         </div>
     </header>
+
+    <SearchSuggestionMenu
+        :open="searchSuggestionsOpen"
+        :anchor="suggestionAnchor"
+        :suggestions="currentSuggestions"
+        :title="currentSuggestionsTitle"
+        :subtitle="currentSuggestionsSubtitle"
+        :has-more="currentSuggestionsMore"
+        :loading="currentSuggestionsLoading"
+        :empty-text="
+            suggestionKind === 'city'
+                ? 'No listed branch cities match.'
+                : 'No search suggestions available.'
+        "
+        @select="selectSearchSuggestion"
+        @load-more="loadMoreSearchSuggestions"
+    />
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import BaseInput from "~/components/ui/BaseInput.vue";
 import Combobox from "~/components/ui/Combobox.vue";
+import SearchSuggestionMenu from "~/components/sections/booking/search/SearchSuggestionMenu.vue";
 import Location from "~/components/icons/location.vue";
 import Dropdown from "~/components/icons/dropdown.vue";
 import {
@@ -583,6 +616,127 @@ const mobileFiltersOpen = ref(false);
 const locating = ref(false);
 const assistantLoading = ref(false);
 const assistantError = ref("");
+type SuggestionKind = "search" | "city";
+const searchSuggestionsOpen = ref(false);
+const suggestionKind = ref<SuggestionKind>("search");
+const suggestionAnchor = ref<HTMLElement | null>(null);
+const searchSuggestions = ref<string[]>([]);
+const citySuggestions = ref<string[]>([]);
+const searchSuggestionsMore = ref(false);
+const citySuggestionsMore = ref(false);
+const searchSuggestionsLoading = ref(false);
+const citySuggestionsLoading = ref(false);
+const searchSuggestionOffset = ref(0);
+const citySuggestionOffset = ref(0);
+const currentSuggestions = computed(() =>
+    suggestionKind.value === "city"
+        ? citySuggestions.value
+        : searchSuggestions.value,
+);
+const currentSuggestionsTitle = computed(() =>
+    suggestionKind.value === "city"
+        ? "Cities with branches"
+        : "Search suggestions",
+);
+const currentSuggestionsSubtitle = computed(() =>
+    suggestionKind.value === "city"
+        ? "Only cities with public branches"
+        : "Based on active search contract descriptions",
+);
+const currentSuggestionsMore = computed(() =>
+    suggestionKind.value === "city"
+        ? citySuggestionsMore.value
+        : searchSuggestionsMore.value,
+);
+const currentSuggestionsLoading = computed(() =>
+    suggestionKind.value === "city"
+        ? citySuggestionsLoading.value
+        : searchSuggestionsLoading.value,
+);
+let suggestionRequestId = 0;
+let suggestionDebounce: ReturnType<typeof setTimeout> | undefined;
+
+const openSearchSuggestions = (kind: SuggestionKind, event?: FocusEvent) => {
+    const target = event?.target instanceof HTMLElement ? event.target : null;
+    let field: HTMLElement | null = null;
+    if (target) {
+        const closest = target.closest<HTMLElement>(".flex.items-center");
+        if (closest) field = closest;
+    }
+    suggestionKind.value = kind;
+    suggestionAnchor.value = field ?? target;
+    searchSuggestionsOpen.value = true;
+    void fetchSuggestions(kind, false);
+};
+
+const closeSearchSuggestions = () => {
+    searchSuggestionsOpen.value = false;
+};
+
+const fetchSuggestions = async (kind: SuggestionKind, append: boolean) => {
+    const requestId = ++suggestionRequestId;
+    const isCity = kind === "city";
+    const currentList = isCity ? citySuggestions : searchSuggestions;
+    const currentOffset = isCity
+        ? citySuggestionOffset
+        : searchSuggestionOffset;
+    const loading = isCity ? citySuggestionsLoading : searchSuggestionsLoading;
+    const more = isCity ? citySuggestionsMore : searchSuggestionsMore;
+
+    if (!append) {
+        currentList.value = [];
+        currentOffset.value = 0;
+        more.value = false;
+    }
+
+    loading.value = true;
+    try {
+        const result = await $fetch<{
+            data: string[];
+            has_more: boolean;
+            next_offset: number;
+        }>(
+            `${config.public.backendApi}/api/branches/${isCity ? "city" : "search"}-suggestions`,
+            {
+                query: {
+                    limit: 15,
+                    offset: append ? currentOffset.value : 0,
+                    q: isCity ? searchLocation.value : searchName.value,
+                },
+            },
+        );
+
+        if (requestId !== suggestionRequestId) return;
+        currentList.value = append
+            ? [...currentList.value, ...result.data]
+            : result.data;
+        currentOffset.value = result.next_offset;
+        more.value = result.has_more;
+    } catch {
+        if (requestId === suggestionRequestId) {
+            currentList.value = [];
+            more.value = false;
+        }
+    } finally {
+        if (requestId === suggestionRequestId) loading.value = false;
+    }
+};
+
+const loadMoreSearchSuggestions = () => {
+    if (currentSuggestionsLoading.value || !currentSuggestionsMore.value)
+        return;
+    void fetchSuggestions(suggestionKind.value, true);
+};
+
+const selectSearchSuggestion = (suggestion: string) => {
+    searchSuggestionsOpen.value = false;
+    if (suggestionKind.value === "city") {
+        onLocationInput(suggestion);
+    } else {
+        searchName.value = suggestion;
+        assistantError.value = "";
+    }
+};
 
 type MenuKey = "location" | "service" | "sort" | "advanced";
 
@@ -635,6 +789,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
     window.removeEventListener("scroll", updatePosition, true);
     window.removeEventListener("resize", updatePosition);
+    clearTimeout(suggestionDebounce);
 });
 
 const closeMenus = () => {
@@ -669,6 +824,7 @@ const searchWithAi = async () => {
     const text = searchName.value.trim();
     if (assistantLoading.value) return;
     assistantError.value = "";
+    searchSuggestionsOpen.value = false;
 
     if (!text) {
         searchName.value = "";
@@ -772,11 +928,26 @@ const displayedAiQuery = ref("");
 
 watch(searchName, () => {
     assistantError.value = "";
+    if (suggestionKind.value === "search" && searchSuggestionsOpen.value) {
+        clearTimeout(suggestionDebounce);
+        suggestionDebounce = setTimeout(() => {
+            void fetchSuggestions("search", false);
+        }, 250);
+    }
 });
 
 const searchLocation = ref(
     (route.query.location as string) ?? props.searchLocation ?? "",
 );
+
+watch(searchLocation, () => {
+    if (suggestionKind.value === "city" && searchSuggestionsOpen.value) {
+        clearTimeout(suggestionDebounce);
+        suggestionDebounce = setTimeout(() => {
+            void fetchSuggestions("city", false);
+        }, 250);
+    }
+});
 
 const planCodeType = ref(
     (route.query.plan_code as string) ?? props.codeType ?? "C",

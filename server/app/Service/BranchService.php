@@ -111,6 +111,24 @@ class BranchService
         return BranchResource::collection($branch);
     }
 
+    public function getPublicBranchCities(array $payload): array
+    {
+        return $this->branchRepository->getPublicBranchCities(
+            min(max((int) ($payload['limit'] ?? 15), 1), 15),
+            max((int) ($payload['offset'] ?? 0), 0),
+            trim((string) ($payload['q'] ?? '')),
+        );
+    }
+
+    public function getPublicSearchSuggestions(array $payload): array
+    {
+        return $this->branchRepository->getPublicSearchSuggestions(
+            min(max((int) ($payload['limit'] ?? 15), 1), 15),
+            max((int) ($payload['offset'] ?? 0), 0),
+            trim((string) ($payload['q'] ?? '')),
+        );
+    }
+
     private function viewerOrigin(?string $ip): ?array
     {
         if (!$ip) {

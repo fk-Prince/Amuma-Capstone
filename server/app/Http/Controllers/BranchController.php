@@ -78,6 +78,28 @@ class BranchController extends Controller
         );
     }
 
+    public function citySuggestions(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'limit' => ['sometimes', 'integer', 'min:1', 'max:15'],
+            'offset' => ['sometimes', 'integer', 'min:0'],
+            'q' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ]);
+
+        return response()->json($this->branchService->getPublicBranchCities($validated));
+    }
+
+    public function searchSuggestions(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'limit' => ['sometimes', 'integer', 'min:1', 'max:15'],
+            'offset' => ['sometimes', 'integer', 'min:0'],
+            'q' => ['sometimes', 'nullable', 'string', 'max:100'],
+        ]);
+
+        return response()->json($this->branchService->getPublicSearchSuggestions($validated));
+    }
+
     public function validate(BranchRequest $request)
     {
         return response()->json([

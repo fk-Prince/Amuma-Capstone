@@ -83,6 +83,8 @@ Route::prefix('branches')->group(function () {
     // PUBLIC BRANCHES
     Route::get('/featured', [BranchController::class, 'retrieveFeaturedBranch']);
     Route::get('/filtered', [BranchController::class, 'retrieveFilteredBranch']);
+    Route::get('/city-suggestions', [BranchController::class, 'citySuggestions']);
+    Route::get('/search-suggestions', [BranchController::class, 'searchSuggestions']);
     Route::post('/ai-search', [ProviderSearchAssistantController::class, 'interpret'])->middleware('throttle:15,1');
     Route::get('/{uuid}/health-providers', [BranchController::class, 'healthProviders']);
     Route::get('/{uuid}/terms', [BranchController::class, 'terms']);
